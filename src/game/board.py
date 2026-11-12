@@ -124,6 +124,45 @@ class Board:
             return self.OFF_BOARD
         return self.grid[row][col]
 
+    def set_cell(self, row, col, value):
+        """Put a peg or a hole in a cell.
+
+        This is the only way code outside the board should change what
+        is in a cell, so the board can check the change first.
+
+        Args:
+            row (int): Row index of the cell.
+            col (int): Column index of the cell.
+            value (str): Either ``PEG`` or ``HOLE``.
+
+        Raises:
+            ValueError: If the value is not a peg or a hole, or the
+                cell is not a playable hole on this board.
+        """
+        if value not in (self.PEG, self.HOLE):
+            raise ValueError(
+                "A cell can only hold a peg or a hole, got " + str(value)
+            )
+        if self.get_cell(row, col) == self.OFF_BOARD:
+            raise ValueError(
+                "(%d, %d) is not a hole on this board" % (row, col)
+            )
+        self.grid[row][col] = value
+
+    def holes(self):
+        """Return every playable hole on this board.
+
+        Returns:
+            list: (row, col) pairs for every cell that is part of the
+            board's shape, whether it holds a peg or not.
+        """
+        cells = []
+        for row in range(self.size):
+            for col in range(self.size):
+                if self.get_cell(row, col) != self.OFF_BOARD:
+                    cells.append((row, col))
+        return cells
+
     def is_legal_move(self, from_row, from_col, to_row, to_col):
         """Return True if this jump is allowed.
 
@@ -182,6 +221,23 @@ class Board:
         self.grid[middle_row][middle_col] = self.HOLE
         self.grid[to_row][to_col] = self.PEG
         return True
+
+    def legal_moves(self):
+        """Return every move that could be made right now.
+
+        Returns:
+            list: (from_row, from_col, to_row, to_col) tuples, one per
+            legal move. Empty when the board is stuck.
+        """
+        moves = []
+        for row in range(self.size):
+            for col in range(self.size):
+                for row_step, col_step in self.directions():
+                    to_row = row + 2 * row_step
+                    to_col = col + 2 * col_step
+                    if self.is_legal_move(row, col, to_row, to_col):
+                        moves.append((row, col, to_row, to_col))
+        return moves
 
     def has_legal_move(self):
         """Return True if any legal move is left on the board.

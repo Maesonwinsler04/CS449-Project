@@ -27,13 +27,11 @@ def stranded_board(peg_count):
     board = EnglishBoard(7)
     far_apart = [(0, 2), (0, 4), (6, 2), (6, 4), (2, 0), (2, 6), (4, 0)]
 
-    for row in range(board.size):
-        for col in range(board.size):
-            if board.grid[row][col] == board.PEG:
-                board.grid[row][col] = board.HOLE
+    for row, col in board.holes():
+        board.set_cell(row, col, board.HOLE)
 
     for row, col in far_apart[:peg_count]:
-        board.grid[row][col] = board.PEG
+        board.set_cell(row, col, board.PEG)
     return board
 
 
@@ -44,97 +42,97 @@ class MakeMoveTest(unittest.TestCase):
         """Start each test from a fresh English board."""
         self.board = EnglishBoard(7)
 
-    def test_ac_3_1_legal_jump_moves_the_peg(self):
-        """AC 3.1 A legal jump lands the peg and clears the start."""
+    def test_ac_4_1_legal_jump_moves_the_peg(self):
+        """AC 4.1 A legal jump lands the peg and clears the start."""
         self.assertTrue(self.board.make_move(1, 3, 3, 3))
         self.assertEqual(self.board.get_cell(3, 3), EnglishBoard.PEG)
         self.assertEqual(self.board.get_cell(1, 3), EnglishBoard.HOLE)
 
-    def test_ac_3_2_jumped_peg_is_removed(self):
-        """AC 3.2 The peg that was jumped over is taken off."""
+    def test_ac_4_2_jumped_peg_is_removed(self):
+        """AC 4.2 The peg that was jumped over is taken off."""
         self.board.make_move(1, 3, 3, 3)
         self.assertEqual(self.board.get_cell(2, 3), EnglishBoard.HOLE)
 
-    def test_ac_3_3_each_move_removes_exactly_one_peg(self):
-        """AC 3.3 The peg count drops by exactly one per move."""
+    def test_ac_4_3_each_move_removes_exactly_one_peg(self):
+        """AC 4.3 The peg count drops by exactly one per move."""
         before = self.board.count_pegs()
         self.board.make_move(1, 3, 3, 3)
         self.assertEqual(self.board.count_pegs(), before - 1)
 
-    def test_ac_3_4_target_one_step_away_is_refused(self):
-        """AC 3.4 Moving into the next hole over is not a jump."""
+    def test_ac_4_4_target_one_step_away_is_refused(self):
+        """AC 4.4 Moving into the next hole over is not a jump."""
         self.assertFalse(self.board.make_move(2, 3, 3, 3))
 
-    def test_ac_3_5_jump_over_an_empty_hole_is_refused(self):
-        """AC 3.5 There has to be a peg in the middle to jump."""
+    def test_ac_4_5_jump_over_an_empty_hole_is_refused(self):
+        """AC 4.5 There has to be a peg in the middle to jump."""
         self.board.make_move(1, 3, 3, 3)      # this empties (2, 3)
         self.assertFalse(self.board.make_move(0, 3, 2, 3))
 
-    def test_ac_3_6_landing_on_a_peg_is_refused(self):
-        """AC 3.6 The target hole has to be empty."""
+    def test_ac_4_6_landing_on_a_peg_is_refused(self):
+        """AC 4.6 The target hole has to be empty."""
         self.assertFalse(self.board.make_move(0, 2, 2, 2))
 
-    def test_ac_3_7_starting_from_an_empty_hole_is_refused(self):
-        """AC 3.7 There has to be a peg to move."""
+    def test_ac_4_7_starting_from_an_empty_hole_is_refused(self):
+        """AC 4.7 There has to be a peg to move."""
         self.assertFalse(self.board.make_move(3, 3, 3, 1))
 
-    def test_ac_3_8_moving_off_the_board_is_refused(self):
-        """AC 3.8 A target outside the board is not a hole."""
+    def test_ac_4_8_moving_off_the_board_is_refused(self):
+        """AC 4.8 A target outside the board is not a hole."""
         self.assertFalse(self.board.make_move(3, 2, 3, -1))
         self.assertFalse(self.board.make_move(2, 2, 0, 0))
 
-    def test_ac_3_9_refused_move_leaves_the_board_alone(self):
-        """AC 3.9 An illegal move changes nothing on the board."""
+    def test_ac_4_9_refused_move_leaves_the_board_alone(self):
+        """AC 4.9 An illegal move changes nothing on the board."""
         before = [row[:] for row in self.board.grid]
         self.board.make_move(2, 3, 3, 3)
         self.assertEqual(self.board.grid, before)
 
-    def test_ac_3_10_a_fresh_board_has_moves_available(self):
-        """AC 3.10 A new game starts with at least one legal move."""
+    def test_ac_4_10_a_fresh_board_has_moves_available(self):
+        """AC 4.10 A new game starts with at least one legal move."""
         self.assertTrue(self.board.has_legal_move())
 
 
 class EndOfGameTest(unittest.TestCase):
     """User story 4: checking the end of game."""
 
-    def test_ac_4_1_one_peg_left_is_outstanding(self):
-        """AC 4.1 Finishing with one peg rates Outstanding."""
+    def test_ac_5_1_one_peg_left_is_outstanding(self):
+        """AC 5.1 Finishing with one peg rates Outstanding."""
         board = stranded_board(1)
         self.assertTrue(board.is_over())
         self.assertEqual(board.rating(), "Outstanding")
 
-    def test_ac_4_2_two_pegs_stuck_is_very_good(self):
-        """AC 4.2 Two pegs and no moves left rates Very Good."""
+    def test_ac_5_2_two_pegs_stuck_is_very_good(self):
+        """AC 5.2 Two pegs and no moves left rates Very Good."""
         board = stranded_board(2)
         self.assertTrue(board.is_over())
         self.assertEqual(board.rating(), "Very Good")
 
-    def test_ac_4_3_three_pegs_stuck_is_good(self):
-        """AC 4.3 Three pegs and no moves left rates Good."""
+    def test_ac_5_3_three_pegs_stuck_is_good(self):
+        """AC 5.3 Three pegs and no moves left rates Good."""
         board = stranded_board(3)
         self.assertTrue(board.is_over())
         self.assertEqual(board.rating(), "Good")
 
-    def test_ac_4_4_four_or_more_pegs_stuck_is_average(self):
-        """AC 4.4 Four or more pegs and no moves left rates Average."""
+    def test_ac_5_4_four_or_more_pegs_stuck_is_average(self):
+        """AC 5.4 Four or more pegs and no moves left rates Average."""
         self.assertEqual(stranded_board(4).rating(), "Average")
         self.assertEqual(stranded_board(7).rating(), "Average")
 
-    def test_ac_4_5_game_is_not_over_while_moves_remain(self):
-        """AC 4.5 A fresh board is not over and has no rating yet."""
+    def test_ac_5_5_game_is_not_over_while_moves_remain(self):
+        """AC 5.5 A fresh board is not over and has no rating yet."""
         board = EnglishBoard(7)
         self.assertFalse(board.is_over())
         self.assertIsNone(board.rating())
 
-    def test_ac_4_6_no_moves_allowed_after_the_game_ends(self):
-        """AC 4.6 Once the game is over, moves are refused."""
+    def test_ac_5_6_no_moves_allowed_after_the_game_ends(self):
+        """AC 5.6 Once the game is over, moves are refused."""
         board = stranded_board(2)
         before = [row[:] for row in board.grid]
         self.assertFalse(board.make_move(0, 2, 0, 4))
         self.assertEqual(board.grid, before)
 
-    def test_ac_4_7_end_is_detected_as_soon_as_moves_run_out(self):
-        """AC 4.7 The board reports the end without being asked twice."""
+    def test_ac_5_7_end_is_detected_as_soon_as_moves_run_out(self):
+        """AC 5.7 The board reports the end without being asked twice."""
         board = stranded_board(5)
         self.assertFalse(board.has_legal_move())
         self.assertTrue(board.is_over())

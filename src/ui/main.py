@@ -1,16 +1,18 @@
 """Peg Solitaire game window.
 
 Grown from the Sprint 0 GUI demo. This file only draws the board and
-turns clicks into moves. Every is in board.py, so none of the
-game logic is in here.
+turns clicks into moves. Every rule lives in board.py and game.py, so
+none of the game logic is in here.
 """
 
 import os
 import sys
 
+from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -21,13 +23,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-# Let this file find board.py over in src/game.
+# Let this file find board.py and game.py over in src/game.
 PROJECT_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "src", "game"))
 
-from board import HexagonBoard, create_board
+from board import HexagonBoard
+from game import create_game
 
 
 class BoardWidget(QWidget):
@@ -130,6 +133,8 @@ class BoardWidget(QWidget):
 class SolitaireWindow(QWidget):
     """Main window for the solitaire game."""
 
+    AUTO_DELAY_MS = 500     # pause between the computer's moves
+
     def __init__(self):
         """Build the window and start a game."""
         super().__init__()
@@ -154,14 +159,39 @@ class SolitaireWindow(QWidget):
         self.diamond_mode_radio = QRadioButton("Diamond")
         self.english_mode_radio.setChecked(True)  # default selection
 
+        # Qt groups radio buttons by parent widget, so without this the
+        # board type buttons and the game mode buttons below would all
+        # share one group and switch each other off.
+        self.type_group = QButtonGroup(self)
+        self.type_group.addButton(self.english_mode_radio)
+        self.type_group.addButton(self.hexagonal_mode_radio)
+        self.type_group.addButton(self.diamond_mode_radio)
+
         type_row = QHBoxLayout()
+        type_row.addWidget(QLabel("Board type:"))
         type_row.addWidget(self.english_mode_radio)
         type_row.addWidget(self.hexagonal_mode_radio)
         type_row.addWidget(self.diamond_mode_radio)
         type_row.addStretch()
         main_layout.addLayout(type_row)
 
-        # board size and the button that starts a game.
+        # radio buttons for the game mode
+        self.manual_game_radio = QRadioButton("Manual")
+        self.automated_game_radio = QRadioButton("Automated")
+        self.manual_game_radio.setChecked(True)  # default selection
+
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.addButton(self.manual_game_radio)
+        self.mode_group.addButton(self.automated_game_radio)
+
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel("Game mode:"))
+        mode_row.addWidget(self.manual_game_radio)
+        mode_row.addWidget(self.automated_game_radio)
+        mode_row.addStretch()
+        main_layout.addLayout(mode_row)
+
+        # board size and the buttons.
         # Only odd sizes: an even grid has no single middle cell.
         self.size_spin = QSpinBox()
         self.size_spin.setRange(5, 11)
@@ -171,10 +201,14 @@ class SolitaireWindow(QWidget):
         self.new_game_button = QPushButton("New Game")
         self.new_game_button.clicked.connect(self.start_new_game)
 
+        self.randomize_button = QPushButton("Randomize")
+        self.randomize_button.clicked.connect(self.randomize_board)
+
         size_row = QHBoxLayout()
         size_row.addWidget(QLabel("Board size:"))
         size_row.addWidget(self.size_spin)
         size_row.addWidget(self.new_game_button)
+        size_row.addWidget(self.randomize_button)
         size_row.addStretch()
         main_layout.addLayout(size_row)
 
@@ -193,7 +227,12 @@ class SolitaireWindow(QWidget):
 
         self.setLayout(main_layout)
 
-        self.board = None
+        # the timer that plays the computer's moves one at a time
+        self.auto_timer = QTimer(self)
+        self.auto_timer.setInterval(self.AUTO_DELAY_MS)
+        self.auto_timer.timeout.connect(self.play_automated_move)
+
+        self.game = None
         self.start_new_game()
 
     def selected_board_type(self):
@@ -208,8 +247,20 @@ class SolitaireWindow(QWidget):
             return "Diamond"
         return "English"
 
+    def selected_game_mode(self):
+        """Return the game mode the radio buttons are showing.
+
+        Returns:
+            str: "Manual" or "Automated".
+        """
+        if self.automated_game_radio.isChecked():
+            return "Automated"
+        return "Manual"
+
     def start_new_game(self):
-        """Build a fresh board from the current settings."""
+        """Build a fresh game from the current settings."""
+        self.auto_timer.stop()
+
         size = self.size_spin.value()
         if size % 2 == 0:
             # The spinner steps by two, but a typed-in value can still
@@ -217,35 +268,59 @@ class SolitaireWindow(QWidget):
             size += 1
             self.size_spin.setValue(size)
 
-        self.board = create_board(self.selected_board_type(), size)
-        self.board_widget.show_board(self.board)
+        self.game = create_game(
+            self.selected_game_mode(), self.selected_board_type(), size
+        )
+        self.board_widget.show_board(self.game.board)
         self.update_status()
         self.adjustSize()
 
+        # An automated game plays itself, so start the timer off.
+        if self.selected_game_mode() == "Automated":
+            self.auto_timer.start()
+
+    def play_automated_move(self):
+        """Play one computer move, then stop once the game is over."""
+        self.game.play_one_move()
+        self.board_widget.update()
+        self.update_status()
+
+        if self.game.is_over():
+            self.auto_timer.stop()
+
+    def randomize_board(self):
+        """Shuffle the pegs on the board into random holes."""
+        self.game.randomize()
+        self.board_widget.selected = None
+        self.board_widget.update()
+        self.update_status()
+
     def cell_clicked(self, row, col):
         """Handle a click: pick up a peg, then pick where it lands.
+
+        Clicks are ignored in an automated game, because the computer
+        is choosing the moves there.
 
         Args:
             row (int): Row of the hole that was clicked.
             col (int): Column of the hole that was clicked.
         """
-        if self.board.is_over():
+        if self.game.mode_name() != "Manual" or self.game.is_over():
             return
 
+        board = self.game.board
         selected = self.board_widget.selected
 
         if selected is None:
             # First click picks up a peg.
-            if self.board.get_cell(row, col) == self.board.PEG:
+            if board.get_cell(row, col) == board.PEG:
                 self.board_widget.selected = (row, col)
         elif selected == (row, col):
             # Clicking the same peg twice puts it back down.
             self.board_widget.selected = None
         else:
             # Second click is where the peg should land.
-            moved = self.board.make_move(
-                selected[0], selected[1], row, col
-            )
+            moved = self.game.play(selected[0], selected[1], row, col)
             if moved:
                 self.board_widget.selected = None
             else:
@@ -258,14 +333,7 @@ class SolitaireWindow(QWidget):
 
     def update_status(self):
         """Show the peg count, or the result once the game ends."""
-        pegs = self.board.count_pegs()
-        if self.board.is_over():
-            word = "peg" if pegs == 1 else "pegs"
-            self.status_label.setText(
-                "Game over. %d %s left. %s!" % (pegs, word, self.board.rating())
-            )
-        else:
-            self.status_label.setText("Pegs left: %d" % pegs)
+        self.status_label.setText(self.game.status_text())
 
 
 if __name__ == "__main__":

@@ -71,5 +71,37 @@ class BoardTypesTest(unittest.TestCase):
             EnglishBoard(3)
 
 
+class BoardAccessTest(unittest.TestCase):
+    """Tests the methods outside code uses to read and change cells."""
+
+    def setUp(self):
+        """Create a new board for each test."""
+        self.board = EnglishBoard(7)
+
+    def test_holes_lists_every_playable_cell(self):
+        """holes() returns the board's shape and nothing else."""
+        holes = self.board.holes()
+        self.assertEqual(len(holes), 33)
+        self.assertIn((0, 3), holes)        # top of the cross
+        self.assertNotIn((0, 0), holes)     # cut corner
+
+    def test_set_cell_changes_a_hole(self):
+        """A valid change goes through."""
+        self.board.set_cell(0, 3, Board.HOLE)
+        self.assertEqual(self.board.get_cell(0, 3), Board.HOLE)
+
+    def test_set_cell_refuses_a_cell_off_the_board(self):
+        """The board will not let outside code invent a new hole."""
+        with self.assertRaises(ValueError):
+            self.board.set_cell(0, 0, Board.PEG)      # cut corner
+        with self.assertRaises(ValueError):
+            self.board.set_cell(99, 99, Board.PEG)    # off the grid
+
+    def test_set_cell_refuses_a_value_that_is_not_a_peg_or_hole(self):
+        """The board checks the value before storing it."""
+        with self.assertRaises(ValueError):
+            self.board.set_cell(0, 3, "banana")
+
+
 if __name__ == "__main__":
     unittest.main()
