@@ -6,7 +6,8 @@ and reporting the result.
 
 ManualGame and AutomatedGame each override one thing, choose_move,
 because the only real difference between the two modes is who decides
-which move to play next.
+which move to play next. ReplayGame is a third subclass that takes its
+moves from a saved recording instead of from a player or a dice roll.
 
 No GUI code belongs in this file.
 """
@@ -14,6 +15,7 @@ No GUI code belongs in this file.
 import random
 
 from board import create_board
+from recording import MOVE, RANDOM, GameRecorder, load_recording
 
 
 class Game:
@@ -27,7 +29,35 @@ class Game:
             size (int): An odd board size of at least 5.
         """
         self.board = create_board(board_type, size)
+        self.board_type = board_type
+        self.size = size
         self.move_count = 0
+        self.recorder = None
+
+    # --- recording ---
+
+    def start_recording(self):
+        """Begin writing down everything that happens in this game."""
+        self.recorder = GameRecorder(
+            self.board_type, self.size, self.mode_name()
+        )
+
+    def is_recording(self):
+        """Return True if this game is being written down."""
+        return self.recorder is not None
+
+    def save_recording(self, path):
+        """Save what has been recorded so far to a text file.
+
+        Args:
+            path (str): Where to write the file.
+
+        Raises:
+            ValueError: If this game was never set to record.
+        """
+        if self.recorder is None:
+            raise ValueError("This game was not being recorded")
+        self.recorder.save(path)
 
     # --- what the two modes have in common ---
 
@@ -67,6 +97,8 @@ class Game:
             return False
 
         self.move_count += 1
+        if self.recorder is not None:
+            self.recorder.record_move(*move)
         return True
 
     def legal_moves(self):
@@ -109,6 +141,11 @@ class Game:
                 self.board.set_cell(row, col, self.board.PEG)
             if self.board.has_legal_move():
                 break
+
+        if self.recorder is not None:
+            # Write down where the pegs landed, not that a shuffle
+            # happened, so a replay comes out the same every time.
+            self.recorder.record_randomize(self.board)
 
     def status_text(self):
         """Return a line the GUI can show without knowing the rules.
@@ -195,6 +232,111 @@ class AutomatedGame(Game):
         while played < move_limit and self.play_one_move():
             played += 1
         return played
+
+
+class ReplayGame(Game):
+    """A game that plays back a recording instead of being played.
+
+    Everything it does comes from the saved file, so a replay of a
+    recording always ends on exactly the board the original game did.
+    """
+
+    def __init__(self, path):
+        """Load a recording and set the board back to its start.
+
+        Args:
+            path (str): The recording file to play back.
+        """
+        board_type, size, mode, events = load_recording(path)
+        super().__init__(board_type, size)
+        self.recorded_mode = mode
+        self.events = events
+        self.position = 0
+
+    def mode_name(self):
+        """Return the name of this mode."""
+        return "Replay"
+
+    def recorded_mode_name(self):
+        """Return the mode the recorded game was played in.
+
+        Returns:
+            str: "Manual" or "Automated".
+        """
+        return self.recorded_mode
+
+    def is_finished(self):
+        """Return True once every recorded event has been played."""
+        return self.position >= len(self.events)
+
+    def choose_move(self):
+        """Return the next move in the recording.
+
+        Returns:
+            tuple: The next recorded jump, or None if the next event is
+            not a move or the recording has run out.
+        """
+        if self.is_finished():
+            return None
+        kind, value = self.events[self.position]
+        if kind != MOVE:
+            return None
+        return value
+
+    def play_one_move(self):
+        """Play back the next thing that happened in the recording.
+
+        A recorded shuffle puts the pegs exactly where they were in the
+        original game rather than shuffling again.
+
+        Returns:
+            bool: True if an event was played back, False at the end.
+        """
+        if self.is_finished():
+            return False
+
+        kind, value = self.events[self.position]
+
+        if kind == RANDOM:
+            for row, col in self.board.holes():
+                self.board.set_cell(row, col, self.board.HOLE)
+            for row, col in value:
+                self.board.set_cell(row, col, self.board.PEG)
+            self.position += 1
+            return True
+
+        if not self.board.make_move(*value):
+            return False
+
+        self.position += 1
+        self.move_count += 1
+        return True
+
+    def play_until_over(self, step_limit=10000):
+        """Play the whole recording back.
+
+        Args:
+            step_limit (int): A safety stop so this cannot loop forever.
+
+        Returns:
+            int: How many events were played back.
+        """
+        played = 0
+        while played < step_limit and self.play_one_move():
+            played += 1
+        return played
+
+    def status_text(self):
+        """Return a line the GUI can show while replaying."""
+        pegs = self.pegs_left()
+        if self.is_finished():
+            word = "peg" if pegs == 1 else "pegs"
+            return "Replay finished. %d %s left. %s!" % (
+                pegs, word, self.rating()
+            )
+        return "Replaying %s game. Step %d of %d. Pegs left: %d" % (
+            self.recorded_mode, self.position, len(self.events), pegs
+        )
 
 
 GAME_MODES = ("Manual", "Automated")

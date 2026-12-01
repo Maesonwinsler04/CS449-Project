@@ -13,9 +13,12 @@ from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QSpinBox,
@@ -30,7 +33,7 @@ PROJECT_ROOT = os.path.dirname(
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "src", "game"))
 
 from board import HexagonBoard
-from game import create_game
+from game import ReplayGame, create_game
 
 
 class BoardWidget(QWidget):
@@ -198,17 +201,28 @@ class SolitaireWindow(QWidget):
         self.size_spin.setSingleStep(2)
         self.size_spin.setValue(7)
 
+        self.record_game_checkbox = QCheckBox("Record game")
+
         self.new_game_button = QPushButton("New Game")
         self.new_game_button.clicked.connect(self.start_new_game)
 
         self.randomize_button = QPushButton("Randomize")
         self.randomize_button.clicked.connect(self.randomize_board)
 
+        self.save_button = QPushButton("Save Recording")
+        self.save_button.clicked.connect(self.save_recording)
+
+        self.replay_button = QPushButton("Replay")
+        self.replay_button.clicked.connect(self.start_replay)
+
         size_row = QHBoxLayout()
         size_row.addWidget(QLabel("Board size:"))
         size_row.addWidget(self.size_spin)
+        size_row.addWidget(self.record_game_checkbox)
         size_row.addWidget(self.new_game_button)
         size_row.addWidget(self.randomize_button)
+        size_row.addWidget(self.save_button)
+        size_row.addWidget(self.replay_button)
         size_row.addStretch()
         main_layout.addLayout(size_row)
 
@@ -271,6 +285,9 @@ class SolitaireWindow(QWidget):
         self.game = create_game(
             self.selected_game_mode(), self.selected_board_type(), size
         )
+        if self.record_game_checkbox.isChecked():
+            self.game.start_recording()
+
         self.board_widget.show_board(self.game.board)
         self.update_status()
         self.adjustSize()
@@ -280,13 +297,57 @@ class SolitaireWindow(QWidget):
             self.auto_timer.start()
 
     def play_automated_move(self):
-        """Play one computer move, then stop once the game is over."""
+        """Play one step, then stop at the end of the game or replay."""
         self.game.play_one_move()
         self.board_widget.update()
         self.update_status()
 
-        if self.game.is_over():
+        if isinstance(self.game, ReplayGame):
+            if self.game.is_finished():
+                self.auto_timer.stop()
+        elif self.game.is_over():
             self.auto_timer.stop()
+
+    def save_recording(self):
+        """Write the current game's recording out to a text file."""
+        if not self.game.is_recording():
+            QMessageBox.information(
+                self, "Nothing recorded",
+                "Tick Record game before pressing New Game, then play.",
+            )
+            return
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save recording", "game_recording.txt", "Text files (*.txt)"
+        )
+        if not path:
+            return
+
+        self.game.save_recording(path)
+        self.status_label.setText("Recording saved to " + path)
+
+    def start_replay(self):
+        """Load a recording and play it back on screen."""
+        self.auto_timer.stop()
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open recording", "", "Text files (*.txt)"
+        )
+        if not path:
+            return
+
+        try:
+            self.game = ReplayGame(path)
+        except (OSError, ValueError) as problem:
+            QMessageBox.warning(
+                self, "Could not replay that file", str(problem)
+            )
+            return
+
+        self.board_widget.show_board(self.game.board)
+        self.update_status()
+        self.adjustSize()
+        self.auto_timer.start()
 
     def randomize_board(self):
         """Shuffle the pegs on the board into random holes."""
@@ -306,6 +367,8 @@ class SolitaireWindow(QWidget):
             col (int): Column of the hole that was clicked.
         """
         if self.game.mode_name() != "Manual" or self.game.is_over():
+            return
+        if self.auto_timer.isActive():
             return
 
         board = self.game.board
